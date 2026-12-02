@@ -30,7 +30,17 @@
     "eip3009",
     "agentic-payments",
     "ai-agents",
-    "ai-agent"
+    "ai-agent",
+    "agentexec",
+    "ngtchain",
+    "http-402",
+    "mcp-server",
+    "streamable-http-mcp",
+    "base-usdc",
+    "non-custodial",
+    "fail-closed",
+    "payment-guardrails",
+    "ai-agent-governance"
   ],
   "homepage": "https://ngtchain.com",
   "bugs": {

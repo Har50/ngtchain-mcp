@@ -28,7 +28,17 @@
     "x402",
     "agent-payments",
     "usdc",
-    "ai-agent"
+    "ai-agent",
+    "agentexec",
+    "http-402",
+    "mcp-server",
+    "streamable-http-mcp",
+    "agentic-payments",
+    "base-usdc",
+    "non-custodial",
+    "fail-closed",
+    "payment-guardrails",
+    "ai-agent-governance"
   ],
   "homepage": "https://ngtchain.com",
   "bugs": {
