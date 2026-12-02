@@ -1,5 +1,7 @@
 # `@ngtchain/mcp`
 
+NGT Chain is the non-custodial micro-payment and settlement layer supporting x402 and Base Layer 2 workflows.
+
 Stdio MCP server. Each call spends real NGT or USDC from a wallet you fund, within per-call caps and a session budget you set. The agent signs locally. The seller's facilitator pays Base gas.
 
 The Claude Code plugin is the `ngtchain/` folder. That plugin takes the agent key from Claude Code's plugin settings (`userConfig`), not from an environment variable. The JSON later in this file is only for a manual install of the npm package. The `.mcpb` at the repository root, once packed, is for dragging into Claude Desktop. It is not part of the plugin folder.
