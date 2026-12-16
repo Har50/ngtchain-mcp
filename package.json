@@ -1,6 +1,6 @@
 {
   "name": "@ngtchain/mcp",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Each call spends real NGT or USDC from a wallet you fund, within per-call caps and a session budget you set.",
   "mcpName": "io.github.Har50/ngtchain",
   "type": "module",
@@ -58,7 +58,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@ngtchain/client": "^1.5.3",
+    "@ngtchain/client": "^1.5.5",
     "smol-toml": "^1.9.1",
     "viem": "^2.38.3",
     "zod": "^4.0.0"
