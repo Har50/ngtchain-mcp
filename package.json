@@ -16,7 +16,11 @@
     "build": "npm run build --prefix client && tsc",
     "prepublishOnly": "npm run build",
     "start": "node dist/index.js",
-    "test": "npm run build && node --test test/destructive-hint.test.mjs test/init.test.mjs test/no-wallet.test.mjs test/fund.test.mjs test/help.test.mjs test/wallet-tools.test.mjs test/host-headers.test.mjs test/activity.test.mjs test/dashboard.test.mjs test/usdc.test.mjs test/version-pins.test.mjs && node test/pay-and-fetch.e2e.mjs"
+    "test": "npm run build && node --test test/destructive-hint.test.mjs test/init.test.mjs test/no-wallet.test.mjs test/fund.test.mjs test/help.test.mjs test/wallet-tools.test.mjs test/host-headers.test.mjs test/activity.test.mjs test/dashboard.test.mjs test/usdc.test.mjs test/version-pins.test.mjs && node test/pay-and-fetch.e2e.mjs",
+    "vectors:hash": "node compute-fixture-hashes.cjs",
+    "vectors:schema": "node validate-fixture-schema.cjs",
+    "vectors:verify": "node run-authorization-v1-vectors.mjs",
+    "vectors:check": "npm run vectors:hash && npm run vectors:schema && npm run vectors:verify && git diff --exit-code ./authorization-v1-vectors.sample.json"
   },
   "keywords": [
     "mcp",

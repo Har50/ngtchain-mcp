@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ngtchain.com/schemas/authorization-v1-test-vectors.v1.json",
+  "title": "AuthorizationV1 Interoperability Test Vectors",
+  "type": "object",
+  "required": ["schema_version", "vectors"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "authorization-v1-vectors/1.0" },
+    "governance_refs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 4,
+      "items": { "$ref": "#/$defs/testVector" }
+    }
+  },
+  "$defs": {
+    "testVector": {
+      "type": "object",
+      "required": ["id", "category", "prior_state", "authorization", "execution_intent", "expected"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "category": {
+          "enum": ["valid-first-use", "auth-id-replay", "intent-hash-mismatch", "expired-or-invalid-signature"]
+        },
+        "prior_state": {
+          "type": "object",
+          "required": ["consumed_auth_ids", "now_unix_sec"],
+          "additionalProperties": false,
+          "properties": {
+            "consumed_auth_ids": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            },
+            "now_unix_sec": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "authorization": {
+          "type": "object",
+          "required": ["version", "auth_id", "intent_hash", "expires_at_unix_sec", "issuer", "signature"],
+          "additionalProperties": false,
+          "properties": {
+            "version": { "const": "AuthorizationV1" },
+            "auth_id": { "type": "string", "minLength": 1 },
+            "intent_hash": { "type": "string", "pattern": "^0x[a-fA-F0-9]{64}$" },
+            "expires_at_unix_sec": { "type": "integer", "minimum": 0 },
+            "issuer": { "type": "string", "minLength": 1 },
+            "signature": { "type": "string", "minLength": 1 }
+          }
+        },
+        "execution_intent": {
+          "type": "object",
+          "required": ["canonical_hash", "action_scope"],
+          "additionalProperties": false,
+          "properties": {
+            "canonical_hash": { "type": "string", "pattern": "^0x[a-fA-F0-9]{64}$" },
+            "action_scope": { "type": "string", "minLength": 1 }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "required": ["decision", "deny_code", "auth_id_consumed_after"],
+          "additionalProperties": false,
+          "properties": {
+            "decision": { "enum": ["ALLOW", "DENY"] },
+            "deny_code": {
+              "type": ["string", "null"],
+              "enum": [null, "AUTH_ID_REPLAYED", "INTENT_HASH_MISMATCH", "AUTH_EXPIRED", "INVALID_SIGNATURE"]
+            },
+            "auth_id_consumed_after": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}
