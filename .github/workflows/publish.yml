@@ -1,0 +1,31 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "ngtchain-mcp-v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Publish to npm
+        run: |
+          unset NODE_AUTH_TOKEN
+          unset NPM_TOKEN
+          export NPM_CONFIG_PROVENANCE=false
+          npm publish --access public
