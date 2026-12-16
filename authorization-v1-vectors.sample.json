@@ -1,0 +1,112 @@
+{
+  "schema_version": "authorization-v1-vectors/1.0",
+  "governance_refs": [
+    "GOVERNANCE.md#4.5",
+    "GOVERNANCE.md#10",
+    "eta-core-v1"
+  ],
+  "vectors": [
+    {
+      "id": "allow-first-use",
+      "category": "valid-first-use",
+      "prior_state": {
+        "consumed_auth_ids": [],
+        "now_unix_sec": 1800000000
+      },
+      "authorization": {
+        "version": "AuthorizationV1",
+        "auth_id": "auth-01j9x001",
+        "intent_hash": "0xb105e2a2a5713f71b988d11f20c61711e5ced5b4c371efc005eaf1643194265e",
+        "expires_at_unix_sec": 1800000300,
+        "issuer": "did:example:authorizer-1",
+        "signature": "sig_valid_demo_001"
+      },
+      "execution_intent": {
+        "canonical_hash": "0xb105e2a2a5713f71b988d11f20c61711e5ced5b4c371efc005eaf1643194265e",
+        "action_scope": "tool.invoke:settlement.prepare"
+      },
+      "expected": {
+        "decision": "ALLOW",
+        "deny_code": null,
+        "auth_id_consumed_after": true
+      }
+    },
+    {
+      "id": "deny-auth-id-replay",
+      "category": "auth-id-replay",
+      "prior_state": {
+        "consumed_auth_ids": [
+          "auth-01j9x001"
+        ],
+        "now_unix_sec": 1800000010
+      },
+      "authorization": {
+        "version": "AuthorizationV1",
+        "auth_id": "auth-01j9x001",
+        "intent_hash": "0x8696690b0e97e73a7cc32409c03f2ffcbaf1329c48d6a910a516dd492489b44e",
+        "expires_at_unix_sec": 1800000300,
+        "issuer": "did:example:authorizer-1",
+        "signature": "sig_valid_demo_001"
+      },
+      "execution_intent": {
+        "canonical_hash": "0x8696690b0e97e73a7cc32409c03f2ffcbaf1329c48d6a910a516dd492489b44e",
+        "action_scope": "tool.invoke:settlement.prepare"
+      },
+      "expected": {
+        "decision": "DENY",
+        "deny_code": "AUTH_ID_REPLAYED",
+        "auth_id_consumed_after": true
+      }
+    },
+    {
+      "id": "deny-intent-hash-mismatch",
+      "category": "intent-hash-mismatch",
+      "prior_state": {
+        "consumed_auth_ids": [],
+        "now_unix_sec": 1800000010
+      },
+      "authorization": {
+        "version": "AuthorizationV1",
+        "auth_id": "auth-01j9x002",
+        "intent_hash": "0x9aba4573d513412400057e5f1e7e45a5e871e022f8adbad594e64a08280d22c7",
+        "expires_at_unix_sec": 1800000300,
+        "issuer": "did:example:authorizer-1",
+        "signature": "sig_valid_demo_002"
+      },
+      "execution_intent": {
+        "canonical_hash": "0x4fecbbe7ed6e1f28eaae5c7afd20099b8733a675dbd47448b1ae0b7ce877bdb3",
+        "action_scope": "tool.invoke:settlement.prepare"
+      },
+      "expected": {
+        "decision": "DENY",
+        "deny_code": "INTENT_HASH_MISMATCH",
+        "auth_id_consumed_after": false
+      }
+    },
+    {
+      "id": "deny-expired-or-bad-signature",
+      "category": "expired-or-invalid-signature",
+      "prior_state": {
+        "consumed_auth_ids": [],
+        "now_unix_sec": 1800000400
+      },
+      "authorization": {
+        "version": "AuthorizationV1",
+        "auth_id": "auth-01j9x003",
+        "intent_hash": "0x0093867db37d2daab5d1b5025841aff8cc41a87fece52e08c4f0828fd3e6d3b1",
+        "expires_at_unix_sec": 1800000300,
+        "issuer": "did:example:authorizer-1",
+        "signature": "sig_expired_or_invalid_003"
+      },
+      "execution_intent": {
+        "canonical_hash": "0x0093867db37d2daab5d1b5025841aff8cc41a87fece52e08c4f0828fd3e6d3b1",
+        "action_scope": "tool.invoke:settlement.prepare"
+      },
+      "expected": {
+        "decision": "DENY",
+        "deny_code": "AUTH_EXPIRED",
+        "auth_id_consumed_after": false
+      }
+    }
+  ]
+}
