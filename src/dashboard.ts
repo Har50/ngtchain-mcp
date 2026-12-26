@@ -116,7 +116,7 @@ export function dashboardPage(nonce: string, token: string): string {
   th { color: var(--muted); font-weight: 500; }
   .badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px; background: var(--border); }
   .badge.paid { color: var(--mint); }
-  .badge.refused, .badge.paused { color: var(--amber); }
+  .badge.refused, .badge.paused, .badge.unsure { color: var(--amber); }
   .badge.failed { color: var(--red); }
   .badge.free { color: var(--muted); }
   a { color: #c4b5fd; }
@@ -158,7 +158,7 @@ export function dashboardPage(nonce: string, token: string): string {
 <script nonce="${nonce}">
   const TOKEN = ${JSON.stringify(token)};
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const OUTCOMES = new Set(["paid", "free", "refused", "paused", "failed"]);
+  const OUTCOMES = new Set(["paid", "free", "refused", "paused", "failed", "unsure"]);
   const toggle = document.getElementById("toggle");
   let paused = false;
 

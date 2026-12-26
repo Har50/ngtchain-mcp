@@ -83,7 +83,7 @@
     "session_budget": {
       "type": "string",
       "title": "Session budget (NGT)",
-      "description": "The most this server process may spend in NGT. This budget is what stops further payments.",
+      "description": "The most to spend in 24 hours in NGT. A restart does not reset it. This budget is what stops further payments.",
       "default": "0.1",
       "required": false
     },
@@ -105,7 +105,7 @@
     "usdc_session_budget": {
       "type": "string",
       "title": "Session budget (USDC, optional)",
-      "description": "The most this server process may spend in USDC. Kept separate from the NGT budget. 0 keeps USDC off.",
+      "description": "The most to spend in 24 hours in USDC. A restart does not reset it. Kept separate from the NGT budget. 0 keeps USDC off.",
       "default": "0",
       "required": false
     },

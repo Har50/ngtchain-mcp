@@ -30,8 +30,10 @@ Headers go only to the exact host named (add `:port` for a non-default port). Re
 | Variable | Default | Meaning |
 |---|---|---|
 | `NGT_MAX_PRICE` | `0.01` | Most one call may pay, in NGT. The tool's `max_price_ngt` can lower it, never raise it. |
-| `NGT_SESSION_BUDGET` | `0.1` | Most `pay_and_fetch` may spend in total before the server restarts. |
+| `NGT_SESSION_BUDGET` | `0.1` | Most `pay_and_fetch` may spend in total in 24 hours, in NGT. A restart does not reset it. |
 | `NGT_MAX_FUNDING` | `10` | Most one `fund_agent_wallet` request may ask your browser wallet to send, in NGT. |
+
+The budgets cover the last 24 hours for each wallet, across every app on this computer that uses the same `NGT_HOME` folder. They are saved in `~/.ngtchain/spend` (amounts, tokens and times only, no keys), so a restart does not give them back. A server that keeps running does not get its own budget back after 24 hours; restart it for that. A payment that was signed but got an error or no answer counts as spent, because it may have gone through. If the record cannot be read or saved, `pay_and_fetch` pays nothing. `fetch_ngt_stream` (a fixed 0.001 NGT per call) is not part of the budget.
 
 Only `https` URLs are paid (`http://localhost` is allowed for testing). Use a dedicated wallet that holds only the NGT you plan to spend.
 
@@ -42,7 +44,7 @@ Some sellers built on `@ngtchain/paywall` 0.2.0 also take USDC on Base. USDC is 
 | Variable | Default | Meaning |
 |---|---|---|
 | `NGT_USDC_MAX_PRICE` | `0` | Most one call may pay, in USDC. The tool's `max_price_usdc` can lower it, never raise it. |
-| `NGT_USDC_SESSION_BUDGET` | `0` | Most `pay_and_fetch` may spend in USDC before the server restarts. |
+| `NGT_USDC_SESSION_BUDGET` | `0` | Most `pay_and_fetch` may spend in total in 24 hours, in USDC. A restart does not reset it. |
 | `NGT_PREFERRED_CURRENCY` | `NGT` | Which token to pay when a seller takes both: `NGT` or `USDC`. |
 
 - The NGT and USDC limits are separate. A USDC payment never uses the NGT budget, and nothing is converted between the two.
@@ -60,7 +62,7 @@ npx -y @ngtchain/mcp@1.7.5 pause       # stop all agent spending, in every app
 npx -y @ngtchain/mcp@1.7.5 resume      # allow it again
 ```
 
-Every `pay_and_fetch` and `fetch_ngt_stream` call is recorded in `~/.ngtchain/activity.jsonl` (set `NGT_HOME` to use another folder): the time, the app, the host and path, the outcome (paid, free, refused, failed or paused), the amount and token, the seller wallet and the Base transaction. The dashboard's chart and main totals count NGT; USDC spending gets its own totals. It never records keys, header names or values, query strings, request bodies or response data. The log is capped at 1 MB; the oldest lines are dropped first.
+Every `pay_and_fetch` and `fetch_ngt_stream` call is recorded in `~/.ngtchain/activity.jsonl` (set `NGT_HOME` to use another folder): the time, the app, the host and path, the outcome (paid, free, refused, failed, paused, or unsure when a signed payment may have gone through), the amount and token, the seller wallet and the Base transaction. The dashboard's chart and main totals count NGT; USDC spending gets its own totals. It never records keys, header names or values, query strings, request bodies or response data. The log is capped at 1 MB; the oldest lines are dropped first.
 
 While paused, both paid tools pay nothing and make no request, in every app that uses this machine's `~/.ngtchain`, including servers already running. `ngt_wallet_status` shows `paused`. No MCP tool can pause or resume; only you can, from the terminal or the dashboard.
 

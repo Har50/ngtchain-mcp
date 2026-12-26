@@ -14,9 +14,9 @@ Usage:
 Server environment:
   NGT_AGENT_PRIVATE_KEY   Agent wallet key that signs NGT payments (required to pay)
   NGT_MAX_PRICE           Most one call may pay, in NGT (default 0.01)
-  NGT_SESSION_BUDGET      Most one session may spend, in NGT (default 0.1)
+  NGT_SESSION_BUDGET      Most to spend in 24 hours, in NGT (default 0.1)
   NGT_USDC_MAX_PRICE      Most one call may pay, in USDC (default 0: USDC off)
-  NGT_USDC_SESSION_BUDGET Most one session may spend, in USDC (default 0: USDC off)
+  NGT_USDC_SESSION_BUDGET Most to spend in 24 hours, in USDC (default 0: USDC off)
   NGT_PREFERRED_CURRENCY  Token to pay when a seller takes both, NGT or USDC (default NGT)
   NGT_MAX_FUNDING         Most one fund_agent_wallet request may ask for, in NGT (default 10)
   NGT_HOST_HEADERS        Headers to send to one host only, as JSON: {"api.example.com":{"x-api-key":"..."}}

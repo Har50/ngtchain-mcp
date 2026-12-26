@@ -2,8 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** What happened to one paid-tool call. */
-export type Outcome = "paid" | "free" | "refused" | "failed" | "paused";
+/** What happened to one paid-tool call. "unsure" is a signed payment that may have gone through. */
+export type Outcome = "paid" | "free" | "refused" | "failed" | "paused" | "unsure";
 
 /** One line of the activity log. Never holds keys, headers, query strings, request bodies or response data. */
 export interface ActivityEntry {
