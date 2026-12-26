@@ -43,7 +43,7 @@
         },
         {
           "name": "NGT_SESSION_BUDGET",
-          "description": "Most pay_and_fetch may spend per server session, in NGT. Default 0.1.",
+          "description": "Most pay_and_fetch may spend in 24 hours, in NGT. Default 0.1.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"
@@ -57,7 +57,7 @@
         },
         {
           "name": "NGT_USDC_SESSION_BUDGET",
-          "description": "Most pay_and_fetch may spend per server session, in USDC, separate from the NGT budget. Default 0, which keeps USDC off.",
+          "description": "Most pay_and_fetch may spend in 24 hours, in USDC, separate from the NGT budget. Default 0, which keeps USDC off.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"

@@ -1,12 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ASSETS, DEFAULT_STREAM_URL, NGT_STREAM_AMOUNT, NGT_TREASURY_ADDRESS, executeNgtStream, payAndFetch } from "@ngtchain/client";
+import { ASSETS, DEFAULT_STREAM_URL, NGT_STREAM_AMOUNT, NGT_TREASURY_ADDRESS, type NgtSigner, executeNgtStream, payAndFetchWithSigner } from "@ngtchain/client";
 import { formatUnits, parseUnits } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { type ActivityEntry, activityLogPath, isPaused, recordActivity, transactionOf, urlParts } from "./activity.js";
 import { type HostHeaders, type UsdcSettings, normalizePrivateKey, parseHostHeaders, parseUsdcSettings, toNgt } from "./config.js";
 import { ngtBalance, openBrowser, startFundingServer, usdcBalance } from "./fund.js";
+import { type Spent, addSpend, removeSpend, reserve, spentLastDay } from "./spend.js";
 
 // USDC is off unless the user sets NGT_USDC_MAX_PRICE and NGT_USDC_SESSION_BUDGET. It has its own cap and budget,
 // and nothing is ever converted between NGT and USDC. A malformed setting makes pay_and_fetch pay nothing.
@@ -39,7 +40,18 @@ const server = new McpServer({ name: "ngtchain-mcp", version: "1.7.2" }, { instr
 
 // Spending limits. The tool argument can lower the per-call cap, never raise it.
 const MAX_PRICE = parseUnits(process.env.NGT_MAX_PRICE ?? "0.01", 18);
-let budgetLeft = parseUnits(process.env.NGT_SESSION_BUDGET ?? "0.1", 18);
+const SESSION_BUDGET = parseUnits(process.env.NGT_SESSION_BUDGET ?? "0.1", 18);
+let budgetLeft = SESSION_BUDGET;
+
+/** What is left of both budgets: the lower of this run of the server and the wallet's last 24 hours in every app. */
+function budgetsLeft(wallet: string): Spent {
+  const spent = spentLastDay(wallet);
+  const lower = (run: bigint, day: bigint) => (day < 0n ? 0n : day < run ? day : run);
+  return {
+    NGT: lower(budgetLeft, SESSION_BUDGET - spent.NGT),
+    USDC: lower(usdcBudgetLeft, usdc.sessionBudget - spent.USDC),
+  };
+}
 // Most one fund_agent_wallet request may ask the user's browser wallet to send.
 const MAX_FUNDING = parseUnits(process.env.NGT_MAX_FUNDING ?? "10", 18);
 const REFERENCE_PRICE = parseUnits("0.001", 18);
@@ -85,6 +97,9 @@ function nextStep(message: string, limit?: string, redirectsRefused = false): st
   }
   return DO_NOT_RETRY;
 }
+
+const NO_RECORD =
+  "The spending record in the .ngtchain folder cannot be read or saved, so nothing was paid. Tell the user to check that this app may write to that folder (NGT_HOME, or .ngtchain in their home folder). Do not retry.";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
 
@@ -237,6 +252,13 @@ server.registerTool(
       );
     }
 
+    let left: Spent;
+    try {
+      left = budgetsLeft(address);
+    } catch {
+      return refuse(tool, url, NO_RECORD, "spending record cannot be read");
+    }
+
     let cap = MAX_PRICE;
     let limit = `The per-call cap is ${ngt(MAX_PRICE)}; the user can raise NGT_MAX_PRICE in the MCP config and restart the app.`;
     if (max_price_ngt !== undefined) {
@@ -254,9 +276,9 @@ server.registerTool(
         limit = `max_price_ngt was ${ngt(requested)}.`;
       }
     }
-    if (budgetLeft < cap) {
-      cap = budgetLeft;
-      limit = `Only ${ngt(budgetLeft)} of the session budget is left; the user can raise NGT_SESSION_BUDGET in the MCP config and restart the app.`;
+    if (left.NGT < cap) {
+      cap = left.NGT;
+      limit = `Only ${ngt(left.NGT)} of the session budget is left; the user can raise NGT_SESSION_BUDGET in the MCP config and restart the app.`;
     }
 
     let usdcCap = usdc.enabled ? usdc.maxPrice : 0n;
@@ -272,9 +294,9 @@ server.registerTool(
         usdcLimit = `max_price_usdc was ${usdcText(requested)}.`;
       }
     }
-    if (usdc.enabled && usdcBudgetLeft < usdcCap) {
-      usdcCap = usdcBudgetLeft;
-      usdcLimit = `Only ${usdcText(usdcBudgetLeft)} of the USDC session budget is left; the user can raise NGT_USDC_SESSION_BUDGET in the MCP config and restart the app.`;
+    if (usdc.enabled && left.USDC < usdcCap) {
+      usdcCap = left.USDC;
+      usdcLimit = `Only ${usdcText(left.USDC)} of the USDC session budget is left; the user can raise NGT_USDC_SESSION_BUDGET in the MCP config and restart the app.`;
     }
 
     if (cap <= 0n && usdcCap <= 0n) {
@@ -282,8 +304,8 @@ server.registerTool(
         tool,
         url,
         usdc.enabled
-          ? "Session budgets used up, so nothing was paid. Tell the user the session budget is used up (it covers every chat until this app restarts the server); they can raise NGT_SESSION_BUDGET or NGT_USDC_SESSION_BUDGET in the MCP config and restart the app. Do not retry."
-          : "Session budget used up, so nothing was paid. Tell the user the session budget is used up (it covers every chat until this app restarts the server); they can raise NGT_SESSION_BUDGET in the MCP config and restart the app. Do not retry.",
+          ? "Session budgets used up, so nothing was paid. Tell the user the session budget is used up (it covers every chat and app that used this wallet in the last 24 hours, even after a restart); they can raise NGT_SESSION_BUDGET or NGT_USDC_SESSION_BUDGET in the MCP config and restart the app. Do not retry."
+          : "Session budget used up, so nothing was paid. Tell the user the session budget is used up (it covers every chat and app that used this wallet in the last 24 hours, even after a restart); they can raise NGT_SESSION_BUDGET in the MCP config and restart the app. Do not retry.",
         "session budget used up",
       );
     }
@@ -301,12 +323,66 @@ server.registerTool(
     const headers = { ...configured, ...(body ? { "content-type": "application/json" } : {}) };
 
     // Reserve both caps so parallel calls cannot overspend either budget; the unspent part is returned below.
+    let held: string[] | null;
+    try {
+      held = reserve(address, { NGT: cap, USDC: usdcCap }, { NGT: SESSION_BUDGET, USDC: usdc.sessionBudget });
+    } catch {
+      return refuse(tool, url, NO_RECORD, "spending record cannot be saved");
+    }
+    if (!held) {
+      return refuse(
+        tool,
+        url,
+        "Another app is paying from this wallet right now and the rest of the session budget is held for it, so nothing was paid. Tell the user; it can be tried again when the other call is done.",
+        "session budget held by another app",
+      );
+    }
     budgetLeft -= cap;
     usdcBudgetLeft -= usdcCap;
     let spent = 0n;
     let usdcSpent = 0n;
+    // Once signed, the seller can take the money whatever it answers, so the amount counts from here.
+    let signed: { asset: "NGT" | "USDC"; amount: string } | undefined;
+    const account = privateKeyToAccount(key as `0x${string}`);
+    const signer: NgtSigner = {
+      address: account.address,
+      signTypedData: (typedData) => {
+        const { value } = typedData.message;
+        if (USDC_ADDRESSES.includes(typedData.domain.verifyingContract.toLowerCase())) {
+          usdcSpent = value;
+          signed = { asset: "USDC", amount: formatUnits(value, 6) };
+        } else {
+          spent = value;
+          signed = { asset: "NGT", amount: formatUnits(value, 18) };
+        }
+        return account.signTypedData(typedData);
+      },
+    };
+    let settled = false;
+    /** Swaps the reserved caps for what was signed. If that cannot be saved, the higher reserved amount stays counted. */
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      budgetLeft += cap - spent;
+      usdcBudgetLeft += usdcCap - usdcSpent;
+      try {
+        if (spent > 0n) addSpend(address, "NGT", spent);
+        if (usdcSpent > 0n) addSpend(address, "USDC", usdcSpent);
+        held.forEach(removeSpend);
+      } catch {
+        // Kept as reserved.
+      }
+    };
+    /** The data is already paid for, so an unreadable record must not turn this into an error. */
+    const budgetsLeftOrRun = (): Spent => {
+      try {
+        return budgetsLeft(address);
+      } catch {
+        return { NGT: budgetLeft, USDC: usdcBudgetLeft };
+      }
+    };
     try {
-      const result = await payAndFetch(key, url, {
+      const result = await payAndFetchWithSigner(signer, url, {
         caps: { NGT: formatUnits(cap, 18), ...(usdcCap > 0n ? { USDC: formatUnits(usdcCap, 6) } : {}) },
         prefer: usdcCap > 0n && usdc.preferred === "USDC" ? ["USDC"] : undefined,
         method,
@@ -314,9 +390,9 @@ server.registerTool(
         headers: Object.keys(headers).length > 0 ? headers : undefined,
         redirect: configured ? "manual" : undefined,
       });
-      if (result.payment?.asset === "USDC") usdcSpent = parseUnits(result.payment.amount, 6);
-      else if (result.payment) spent = parseUnits(result.payment.amount, 18);
       log(tool, url, { outcome: result.payment ? "paid" : "free", ...result.payment, wallet: address });
+      settle();
+      const leftAfter = budgetsLeftOrRun();
       return {
         content: [
           {
@@ -325,8 +401,8 @@ server.registerTool(
               {
                 ...capData(result.data),
                 payment: result.payment ?? null,
-                budgetLeft: ngt(budgetLeft + cap - spent),
-                ...(usdc.enabled ? { usdcBudgetLeft: usdcText(usdcBudgetLeft + usdcCap - usdcSpent) } : {}),
+                budgetLeft: ngt(leftAfter.NGT),
+                ...(usdc.enabled ? { usdcBudgetLeft: usdcText(leftAfter.USDC) } : {}),
               },
               null,
               2,
@@ -336,11 +412,19 @@ server.registerTool(
       };
     } catch (err) {
       const message = errorText(err);
+      if (signed) {
+        log(tool, url, { outcome: "unsure", ...signed, wallet: address, reason: message });
+        const step = /insufficient (NGT|USDC)/.test(message)
+          ? nextStep(message).replace("Nothing was paid: the", "The seller says the")
+          : `Tell the user to check the agent wallet ${address} on BaseScan before paying this seller again. ${DO_NOT_RETRY}`;
+        return failure(
+          `Paid fetch failed: ${message}. A payment of ${signed.amount} ${signed.asset} was signed and sent, so it may have gone through. It counts against the budget. ${step}`,
+        );
+      }
       log(tool, url, { outcome: failedOutcome(message), wallet: address, reason: message });
       return failure(`Paid fetch failed: ${message}. ${nextStep(message, limits(message), Boolean(configured))}`);
     } finally {
-      budgetLeft += cap - spent;
-      usdcBudgetLeft += usdcCap - usdcSpent;
+      settle();
     }
   },
 );
@@ -364,6 +448,13 @@ server.registerTool(
       usdc.enabled ? usdcBalance(address).catch(() => null) : Promise.resolve(null),
     ]);
     const UNKNOWN = "unknown (could not reach Base; try again)";
+    let left: Spent | null = null;
+    try {
+      left = budgetsLeft(address);
+    } catch {
+      // Reported below; pay_and_fetch refuses to pay until the record can be read.
+    }
+    const NO_BUDGET = "unknown (the spending record cannot be read, so pay_and_fetch pays nothing)";
     return {
       content: [
         {
@@ -374,7 +465,7 @@ server.registerTool(
               paused: isPaused(),
               balance: balance === null ? UNKNOWN : ngt(balance),
               perCallCap: ngt(MAX_PRICE),
-              sessionBudgetLeft: ngt(budgetLeft),
+              sessionBudgetLeft: left ? ngt(left.NGT) : NO_BUDGET,
               callsAtReferencePrice: balance === null ? null : Number(balance / REFERENCE_PRICE),
               referencePrice: `${ngt(REFERENCE_PRICE)} per call on the NGT stream. Other sellers set their own price.`,
               usdc: usdcError
@@ -383,7 +474,7 @@ server.registerTool(
                   ? {
                       balance: usdcHeld === null ? UNKNOWN : usdcText(usdcHeld),
                       perCallCap: usdcText(usdc.maxPrice),
-                      sessionBudgetLeft: usdcText(usdcBudgetLeft),
+                      sessionBudgetLeft: left ? usdcText(left.USDC) : NO_BUDGET,
                       paysWhenSellerTakesBoth: usdc.preferred,
                     }
                   : "off; the user can turn it on with NGT_USDC_MAX_PRICE and NGT_USDC_SESSION_BUDGET",
