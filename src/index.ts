@@ -8,6 +8,7 @@ Usage:
   npx -y @ngtchain/mcp@1.7.6 pause       Stop all agent spending, in every app, until you resume
   npx -y @ngtchain/mcp@1.7.6 resume      Allow agent spending again
   npx -y @ngtchain/mcp@1.7.6 dashboard   Open a local page with recent paid calls, balances and a pause button
+  npx -y @ngtchain/mcp@1.7.6 popup       Show a small live window whenever an AI app makes a paid call (Windows)
   npx -y @ngtchain/mcp@1.7.6             Start the MCP server on stdio (your MCP client runs this)
   npx -y @ngtchain/mcp@1.7.6 --help      Show this help
 
@@ -39,6 +40,9 @@ if (command === "init") {
 } else if (command === "dashboard") {
   const { runDashboard } = await import("./dashboard.js");
   await runDashboard();
+} else if (command === "popup") {
+  const { runPopup } = await import("./popup.js");
+  process.exitCode = await runPopup();
 } else if (command === "--help" || command === "-h" || command === "help") {
   process.stdout.write(HELP);
 } else {

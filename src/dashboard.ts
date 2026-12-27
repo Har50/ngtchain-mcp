@@ -4,6 +4,8 @@ import type { AddressInfo } from "node:net";
 import { formatUnits, parseUnits } from "viem";
 import { type ActivityEntry, activityLogPath, isPaused, readActivity, setPaused } from "./activity.js";
 import { ngtBalance, openBrowser } from "./fund.js";
+import { callsToShow, performanceOf } from "./live.js";
+import { popupPage } from "./popup-page.js";
 
 const SHOWN_ENTRIES = 200;
 const TOTALS_ENTRIES = 5000;
@@ -313,6 +315,8 @@ export function dashboardPage(nonce: string, token: string): string {
 export interface DashboardOptions {
   /** Reads an NGT balance; tests pass a stub so no RPC is called. */
   balanceOf?: (address: `0x${string}`) => Promise<bigint>;
+  /** Told which calls the pop-up page has just been given. */
+  onLivePoll?: (ids: string[]) => void;
 }
 
 /** Serves the dashboard on 127.0.0.1 at a free port. */
@@ -368,21 +372,26 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
     // A different Host means another site resolved its name to this machine (DNS rebinding).
     if (req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end();
 
-    if (req.method === "GET" && req.url === "/") {
+    if (req.method === "GET" && (req.url === "/" || req.url === "/popup")) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
       });
-      return void res.end(page);
+      return void res.end(req.url === "/popup" ? popupPage(nonce, token) : page);
     }
 
-    const isApi = req.url === "/api/state" || req.url === "/api/pause" || req.url === "/api/resume";
-    if (!isApi) return void res.writeHead(404).end();
+    if (!["/api/state", "/api/live", "/api/performance", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();
     if (req.headers["x-ngt-token"] !== token) return json(res, 403, { error: "missing or wrong token" });
 
     if (req.method === "GET" && req.url === "/api/state") return json(res, 200, await state());
+    if (req.method === "GET" && req.url === "/api/live") {
+      const calls = callsToShow();
+      options.onLivePoll?.(calls.map((call) => call.id));
+      return json(res, 200, { paused: isPaused(), calls });
+    }
+    if (req.method === "GET" && req.url === "/api/performance") return json(res, 200, performanceOf(readActivity(TOTALS_ENTRIES)));
     if (req.method === "POST" && (req.url === "/api/pause" || req.url === "/api/resume")) {
       if (req.headers.origin !== `http://127.0.0.1:${port}`) return json(res, 403, { error: "wrong origin" });
       setPaused(req.url === "/api/pause");

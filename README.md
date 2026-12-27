@@ -58,6 +58,7 @@ Some sellers built on `@ngtchain/paywall` 0.2.0 also take USDC on Base. USDC is 
 
 ```bash
 npx -y @ngtchain/mcp@1.7.6 dashboard   # local page: recent calls, totals, balances, pause button
+npx -y @ngtchain/mcp@1.7.6 popup       # small live window that appears during paid calls (Windows)
 npx -y @ngtchain/mcp@1.7.6 pause       # stop all agent spending, in every app
 npx -y @ngtchain/mcp@1.7.6 resume      # allow it again
 ```
@@ -67,6 +68,8 @@ Every `pay_and_fetch` and `fetch_ngt_stream` call is recorded in `~/.ngtchain/ac
 While paused, both paid tools pay nothing and make no request, in every app that uses this machine's `~/.ngtchain`, including servers already running. `ngt_wallet_status` shows `paused`. No MCP tool can pause or resume; only you can, from the terminal or the dashboard.
 
 The dashboard listens only on `127.0.0.1` at a random port, loads nothing from other sites, and accepts pause and resume only from its own page. It stops when you press Ctrl+C.
+
+The pop-up needs Windows with Microsoft Edge or Google Chrome. Leave `popup` running: a small window appears on top when any app on this computer makes a paid call, shows the app and the steps of the call, and closes about 12 seconds after it ends. Its graph covers the last day, week or month (calls, share that worked, NGT and USDC spent); drag it to look back. It has the same pause button and local-only rules as the dashboard. For it, each running call also has a small file in `~/.ngtchain/live` with the app, the host, the step and the outcome. Files older than 6 minutes are deleted at the next call.
 
 ## Install in Claude Code
 
