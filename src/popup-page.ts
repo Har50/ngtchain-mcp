@@ -91,7 +91,9 @@ export function popupPage(nonce: string, token: string): string {
 </div>
 <script nonce="${nonce}">
   const TOKEN = ${JSON.stringify(token)};
-  const CLOSE_AFTER_MS = 12000, FIRST_CLOSE_AFTER_MS = 30000;
+  const CLOSE_AFTER_MS = 12000;
+  // Opened by the user: stays until they close it. Opened by a call: closes after it, unless the user clicks in it.
+  let stay = location.hash === "#stay", failures = 0;
   const el = (id) => document.getElementById(id);
   const headers = { "x-ngt-token": TOKEN };
   let perf = null, range = "week", metric = "calls", index = 6, paused = false;
@@ -187,6 +189,7 @@ export function popupPage(nonce: string, token: string): string {
   async function poll() {
     try {
       const res = await fetch("/api/live", { headers });
+      failures = 0;
       if (res.ok) {
         const state = await res.json();
         paused = state.paused === true;
@@ -204,14 +207,15 @@ export function popupPage(nonce: string, token: string): string {
         drawStatus(Boolean(running));
       }
     } catch {
-      window.close();
+      // One missed answer is not the end; several mean the pop-up command was stopped.
+      if (++failures >= 5) window.close();
     }
-    if (el("keys").hidden && Date.now() - quietSince > (shown ? CLOSE_AFTER_MS : FIRST_CLOSE_AFTER_MS)) window.close();
+    if (!stay && Date.now() - quietSince > CLOSE_AFTER_MS) window.close();
     setTimeout(poll, 400);
   }
 
-  // Someone using the graph keeps the window open.
-  for (const type of ["pointermove", "pointerdown", "keydown", "input"]) addEventListener(type, () => { quietSince = Date.now(); });
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { stay = true; });
+  addEventListener("pointermove", () => { quietSince = Date.now(); });
 
   el("ranges").addEventListener("click", (e) => {
     if (!e.target.dataset.key || !perf) return;
@@ -278,7 +282,6 @@ export function popupPage(nonce: string, token: string): string {
     el("main").hidden = on;
     el("secret").value = "";
     say("", false);
-    quietSince = Date.now();
   }
   el("openKeys").addEventListener("click", async () => {
     showKeys(true);
