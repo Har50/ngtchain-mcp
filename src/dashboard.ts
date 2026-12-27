@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { formatUnits, parseUnits } from "viem";
-import { type ActivityEntry, activityLogPath, isPaused, readActivity, setPaused } from "./activity.js";
-import { ngtBalance, openBrowser } from "./fund.js";
+import { type ActivityEntry, activityLogPath, agentWallet, isPaused, readActivity, setPaused } from "./activity.js";
+import { toUsdc } from "./config.js";
+import { ngtBalance, openBrowser, startFundingServer, usdcBalance } from "./fund.js";
 import { listKeys, removeKey, saveKey } from "./keys.js";
 import { callsToShow, performanceOf } from "./live.js";
 import { popupPage } from "./popup-page.js";
@@ -315,6 +316,9 @@ export function dashboardPage(nonce: string, token: string): string {
 }
 
 export interface DashboardOptions {
+  /** Stand-ins for tests: reading USDC on Base, and opening the browser. */
+  usdcBalanceOf?: (address: `0x${string}`) => Promise<bigint>;
+  openPage?: (url: string) => void;
   /** Reads an NGT balance; tests pass a stub so no RPC is called. */
   balanceOf?: (address: `0x${string}`) => Promise<bigint>;
   /** Told which calls the pop-up page has just been given. */
@@ -329,7 +333,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   for await (const chunk of req) {
     if (text.length <= MAX_BODY_CHARS) text += chunk;
   }
-  if (text.length > MAX_BODY_CHARS) throw new Error("That is too long for a key");
+  if (text.length > MAX_BODY_CHARS) throw new Error("That is too long");
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body === "object" && body !== null) return body as Record<string, unknown>;
@@ -339,6 +343,11 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   throw new Error("The key was not saved");
 }
 
+/** Catches a slip such as 500 for 5.00. The agent wallet is for small amounts. */
+const MAX_ADD_USDC = 100_000_000n;
+const FUNDING_PAGE_MS = 15 * 60_000;
+const NO_WALLET = "No agent wallet found yet. Start your AI app with NGT Chain once, then try again";
+
 /** Serves the dashboard on 127.0.0.1 at a free port. */
 export async function startDashboard(options: DashboardOptions = {}): Promise<{ url: string; close: () => void }> {
   const balanceOf = options.balanceOf ?? ngtBalance;
@@ -347,6 +356,25 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
   const page = dashboardPage(nonce, token);
   const balances = new Map<string, { at: number; value: string | null }>();
   let port = 0;
+  let closeFunding: (() => void) | undefined;
+
+  /** Opens the user's normal browser, where their wallets are. Only they can approve the transfer, in their wallet. */
+  async function openFunding(text: string): Promise<void> {
+    const wallet = agentWallet();
+    if (!wallet) throw new Error(NO_WALLET);
+    const amount = toUsdc(text.trim());
+    if (amount === null) throw new Error("Enter an amount like 5 or 0.5");
+    if (amount > MAX_ADD_USDC) throw new Error(`The most at one time is ${formatUnits(MAX_ADD_USDC, 6)} USDC`);
+    closeFunding?.();
+    const funding = await startFundingServer(wallet, amount, "USDC");
+    const timer = setTimeout(funding.close, FUNDING_PAGE_MS);
+    timer.unref();
+    closeFunding = () => {
+      clearTimeout(timer);
+      funding.close();
+    };
+    (options.openPage ?? openBrowser)(funding.url);
+  }
 
   async function walletBalance(address: string): Promise<string | null> {
     const cached = balances.get(address);
@@ -408,7 +436,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
       return void res.end(readFileSync(new URL("../icon.png", import.meta.url)));
     }
 
-    if (!["/api/state", "/api/live", "/api/performance", "/api/keys", "/api/keys/remove", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();
+    if (!["/api/state", "/api/live", "/api/performance", "/api/keys", "/api/keys/remove", "/api/fund", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();
     if (req.headers["x-ngt-token"] !== token) return json(res, 403, { error: "missing or wrong token" });
 
     if (req.method === "GET" && req.url === "/api/state") return json(res, 200, await state());
@@ -418,6 +446,21 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
       return json(res, 200, { paused: isPaused(), calls });
     }
     if (req.method === "GET" && req.url === "/api/performance") return json(res, 200, performanceOf(readActivity(TOTALS_ENTRIES)));
+    if (req.method === "GET" && req.url === "/api/fund") {
+      const wallet = agentWallet();
+      if (!wallet) return json(res, 404, { error: NO_WALLET });
+      const usdc = await (options.usdcBalanceOf ?? usdcBalance)(wallet).then((v) => formatUnits(v, 6), () => null);
+      return json(res, 200, { wallet, usdc });
+    }
+    if (req.method === "POST" && req.url === "/api/fund") {
+      if (req.headers.origin !== `http://127.0.0.1:${port}`) return json(res, 403, { error: "wrong origin" });
+      try {
+        await openFunding(String((await readBody(req)).amount ?? ""));
+        return json(res, 200, { opened: true });
+      } catch (err) {
+        return json(res, 400, { error: err instanceof Error ? err.message : "The page could not be opened" });
+      }
+    }
     if (req.method === "GET" && req.url === "/api/keys") return json(res, 200, { keys: listKeys() });
     if (req.method === "POST" && (req.url === "/api/keys" || req.url === "/api/keys/remove")) {
       if (req.headers.origin !== `http://127.0.0.1:${port}`) return json(res, 403, { error: "wrong origin" });
@@ -450,7 +493,13 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
     server.listen(0, "127.0.0.1", resolve);
   });
   port = (server.address() as AddressInfo).port;
-  return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () => {
+      closeFunding?.();
+      server.close();
+    },
+  };
 }
 
 /** `npx @ngtchain/mcp dashboard`: serves until Ctrl+C. */

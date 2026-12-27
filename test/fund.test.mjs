@@ -5,6 +5,7 @@ import { fundingPage, startFundingServer, transferData } from "../dist/fund.js";
 
 const AGENT = "0x8Ce5EE9DCD6b961dd271995c469311a20eb23E41";
 const NGT = "0xc97b05F2F68D5CED7aB65F83ab5f4f7A64d9CC44";
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const ONE_CENT = 10n ** 16n; // 0.01 NGT
 
 test("transfer calldata is NGT transfer(agent, amount)", () => {
@@ -23,6 +24,16 @@ test("page embeds the prepared transfer and loads nothing external", () => {
   assert.doesNotMatch(page, /<script[^>]*\ssrc=/i);
   assert.doesNotMatch(page, /<link\b|@import|fetch\(/i);
   assert.doesNotMatch(page, /private|0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/i);
+});
+
+test("a USDC page sends that USDC amount to the agent, and lets the user pick a wallet", () => {
+  const page = fundingPage(AGENT, 2_500_000n, "abc", "USDC");
+  assert.ok(page.includes("2.5 USDC"));
+  assert.doesNotMatch(page, /NGT/);
+  assert.ok(page.includes(JSON.stringify({ to: USDC, data: transferData(AGENT, 2_500_000n), value: "0x0" })));
+  assert.match(page, /eip6963:requestProvider/);
+  // A plain transfer only: never an approval or a signature request.
+  assert.doesNotMatch(page, /approve\(|095ea7b3|signTypedData|personal_sign/);
 });
 
 test("server serves only GET / on 127.0.0.1 with a strict CSP", async () => {
