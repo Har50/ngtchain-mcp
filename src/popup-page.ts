@@ -44,7 +44,19 @@ export function popupPage(nonce: string, token: string): string {
   #steps .now::before { content: "\\25CF"; color: var(--violet); }
   #steps .bad::before { content: "\\2715"; color: var(--red); }
   #steps .warn::before { content: "!"; font-weight: 700; color: var(--amber); }
-  #pause { width: 100%; min-height: 32px; }
+  #actions button { min-height: 32px; }
+  [hidden] { display: none !important; }
+  #keys { display: flex; flex-direction: column; gap: 6px; }
+  #keys label { font-size: 12px; color: var(--muted); }
+  #keys input, #keys select { display: block; width: 100%; height: 30px; margin-top: 2px; padding: 0 8px; font: inherit; color: var(--text); background: #131a26; border: 1px solid var(--line); border-radius: 6px; }
+  #secret { -webkit-text-security: disc; }
+  #keys button { flex: none; min-height: 30px; }
+  #message { min-height: 34px; font-size: 12px; color: var(--mint); }
+  #message.error { color: var(--red); }
+  #saved { list-style: none; margin: 0; padding: 0; max-height: 96px; overflow-y: auto; }
+  #saved li { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }
+  #saved span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #saved button { min-height: 22px; padding: 0 8px; }
 </style>
 </head>
 <body>
@@ -53,6 +65,7 @@ export function popupPage(nonce: string, token: string): string {
   <span class="row"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l8 4.5v9L10 19l-8-4.5v-9zM7 13V7l6 6V7" fill="none" stroke="#a566f0" stroke-width="1.6"/></svg><span class="name">NGT Chain</span></span>
   <span id="live" class="row"><i></i><span id="liveText">Ready</span></span>
 </div>
+<div id="main">
 <div id="reading"><span id="value"></span> <span id="when" class="muted"></span></div>
 <svg id="graph" viewBox="0 0 224 84" preserveAspectRatio="none" role="img" aria-label="Performance"><path id="area"/><path id="line"/><line id="cursor" y1="0" y2="84"/><circle id="dot" r="4.5"/></svg>
 <label class="hidden" for="slide">Move through time</label>
@@ -63,10 +76,21 @@ export function popupPage(nonce: string, token: string): string {
 <div id="who"><span id="app" class="name"></span> <span id="doing" class="muted"></span></div>
 <div id="host" class="muted"></div>
 <ul id="steps" aria-live="polite"></ul>
-<button id="pause" type="button">Pause spending</button>
+<div class="row" id="actions"><button id="pause" type="button">Pause spending</button><button id="openKeys" type="button">Keys</button></div>
+</div>
+<div id="keys" hidden>
+  <div class="row between gap"><span class="name">Service keys</span><button id="closeKeys" type="button">&nbsp; Back &nbsp;</button></div>
+  <label>Site<input id="site" type="text" placeholder="api.example.com" autocomplete="off" spellcheck="false"></label>
+  <label>Type<select id="kind"><option value="key">API key</option><option value="bearer">Bearer token</option></select></label>
+  <label>Key<input id="secret" type="text" autocomplete="off" spellcheck="false"></label>
+  <button id="saveKey" type="button">Save and hide</button>
+  <div id="message" aria-live="polite"></div>
+  <ul id="saved"></ul>
+  <div class="muted">Never paste your wallet key here.</div>
+</div>
 <script nonce="${nonce}">
   const TOKEN = ${JSON.stringify(token)};
-  const CLOSE_AFTER_MS = 12000;
+  const CLOSE_AFTER_MS = 12000, FIRST_CLOSE_AFTER_MS = 30000;
   const el = (id) => document.getElementById(id);
   const headers = { "x-ngt-token": TOKEN };
   let perf = null, range = "week", metric = "calls", index = 6, paused = false;
@@ -177,7 +201,7 @@ export function popupPage(nonce: string, token: string): string {
     } catch {
       window.close();
     }
-    if (Date.now() - quietSince > CLOSE_AFTER_MS) window.close();
+    if (el("keys").hidden && Date.now() - quietSince > (shown ? CLOSE_AFTER_MS : FIRST_CLOSE_AFTER_MS)) window.close();
     setTimeout(poll, 400);
   }
 
@@ -206,6 +230,64 @@ export function popupPage(nonce: string, token: string): string {
   el("graph").addEventListener("pointermove", (e) => { if (e.buttons) slideTo(e); });
   el("pause").addEventListener("click", async () => {
     await fetch(paused ? "/api/resume" : "/api/pause", { method: "POST", headers });
+  });
+
+  function say(text, isError) {
+    el("message").className = isError ? "error" : "";
+    el("message").textContent = text;
+  }
+  // The server only ever sends sites back, never a key.
+  function drawKeys(keys) {
+    el("saved").replaceChildren(...keys.map(({ host }) => {
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = host + "  \u2022\u2022\u2022\u2022";
+      name.title = host;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", "Remove the key for " + host);
+      remove.addEventListener("click", () => sendKey("/api/keys/remove", { site: host }, "Removed."));
+      li.append(name, remove);
+      return li;
+    }));
+  }
+  async function sendKey(path, body, done) {
+    el("saveKey").disabled = true;
+    say("Working...", false);
+    try {
+      const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+      const reply = await res.json();
+      if (res.ok) drawKeys(reply.keys);
+      say(res.ok ? done : reply.error + ".", !res.ok);
+      return res.ok;
+    } catch {
+      say("The key was not saved.", true);
+      return false;
+    } finally {
+      el("saveKey").disabled = false;
+    }
+  }
+  function showKeys(on) {
+    el("keys").hidden = !on;
+    el("main").hidden = on;
+    el("secret").value = "";
+    say("", false);
+    quietSince = Date.now();
+  }
+  el("openKeys").addEventListener("click", async () => {
+    showKeys(true);
+    el("site").focus();
+    const res = await fetch("/api/keys", { headers });
+    if (res.ok) drawKeys((await res.json()).keys);
+    else say("The saved keys cannot be read.", true);
+  });
+  el("closeKeys").addEventListener("click", () => { showKeys(false); el("openKeys").focus(); });
+  el("saveKey").addEventListener("click", async () => {
+    const value = el("secret").value;
+    // Cleared before anything else, so the key is not left on the screen.
+    el("secret").value = "";
+    if (await sendKey("/api/keys", { site: el("site").value, kind: el("kind").value, value }, "Saved. It stays hidden from now on.")) el("site").value = "";
   });
 
   loadPerformance();

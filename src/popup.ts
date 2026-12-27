@@ -74,6 +74,8 @@ for ($i = 0; $i -lt 100; $i++) {
     $w = [int](${WIDTH} * $scale); $t = [int](${HEIGHT} * $scale)
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), $area.Right - $w - 16, $area.Bottom - $t - 16, $w, $t, 0x0010)
+    # The browser can undo "on top" while it is still loading, so set it again without moving the window.
+    for ($j = 0; $j -lt 10; $j++) { Start-Sleep -Milliseconds 500; [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0013) }
     exit 0
   }
   Start-Sleep -Milliseconds 100
@@ -108,7 +110,8 @@ export async function runPopup(): Promise<number> {
     return 1;
   }
   const seen = new Set<string>();
-  let lastPoll = 0;
+  // The first window counts as open while it loads.
+  let lastPoll = Date.now() + OPENING_MS;
   const dashboard = await startDashboard({
     onLivePoll: (ids) => {
       lastPoll = Date.now();
@@ -116,6 +119,8 @@ export async function runPopup(): Promise<number> {
     },
   });
   const watcher = watchForCalls({ open: () => openWindow(browser, `${dashboard.url}popup`), seen, lastPoll: () => lastPoll });
+  // Shown once at the start, so keys can be added before the first call.
+  openWindow(browser, `${dashboard.url}popup`);
   console.log("NGT Chain pop-up is waiting. It appears when an AI app makes a paid call, and hides again afterwards.");
   console.log("Leave this running. Press Ctrl+C to stop it.");
   await new Promise<void>((resolve) => process.once("SIGINT", resolve));
