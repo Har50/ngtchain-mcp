@@ -129,3 +129,12 @@ In the Claude Desktop extension, set the agent key in the extension's settings. 
 ```
 
 `npx -y @ngtchain/mcp@1.10.0` starts this version of the server. The source repository is [Har50/ngtchain-mcp](https://github.com/Har50/ngtchain-mcp). The homepage is [ngtchain.com](https://ngtchain.com). The registry name is `io.github.Har50/ngtchain`.
+
+## Licence and names
+
+© 2026 Plavena (proprietorship of Harsh Dhillon). The code in this repository is open source under the [MIT licence](LICENSE). You may use, change and share it, including commercially, if you keep the copyright and licence notice.
+
+The MIT licence covers this code only. It does not cover:
+
+- the NGT Chain and AgentExec names and logos. If you publish a changed version, please use your own name so nobody thinks it is official;
+- the hosted services and private software behind ngtchain.com and agentexec.dev.
