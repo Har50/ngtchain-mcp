@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type ActivityEntry, activityLogPath, isPaused, recordActivity, transactionOf, urlParts } from "./activity.js";
 import { type HostHeaders, type UsdcSettings, normalizePrivateKey, parseHostHeaders, parseUsdcSettings, toNgt } from "./config.js";
 import { ngtBalance, openBrowser, startFundingServer, usdcBalance } from "./fund.js";
+import { headersFor, listKeys } from "./keys.js";
 import { liveDone, livePaying, runLive } from "./live.js";
 import { type Spent, addSpend, removeSpend, reserve, spentLastDay } from "./spend.js";
 
@@ -135,6 +136,15 @@ function agentKey(): { key: string; address: string } | { error: string } {
 
 const appName = () => server.server.getClientVersion()?.name ?? "unknown";
 
+/** Sites with a key from the pop-up; never the keys. */
+function savedSites(): string[] | string {
+  try {
+    return listKeys().map(({ host }) => host);
+  } catch {
+    return "cannot be read, so pay_and_fetch pays nothing until the user adds them again in the pop-up";
+  }
+}
+
 type Logged = Omit<ActivityEntry, "time" | "app" | "tool" | "host" | "path">;
 
 /** Records one outcome in the local activity log; `url` is reduced to host and path. */
@@ -260,6 +270,20 @@ server.registerTool(
       );
     }
 
+    // Exact host match only. With configured headers, redirects are not followed, so the headers reach no other host.
+    // Read before the budgets, so nothing waits between reading them and holding the caps.
+    let configured: Record<string, string> | undefined;
+    try {
+      configured = await headersFor(hostHeaders, new URL(url).host);
+    } catch {
+      return refuse(
+        tool,
+        url,
+        "The key saved for this site in the NGT pop-up cannot be read, so nothing was paid. Tell the user to add it again in the pop-up (Keys button). Do not retry.",
+        "saved key cannot be read",
+      );
+    }
+
     let left: Spent;
     try {
       left = budgetsLeft(address);
@@ -326,8 +350,6 @@ server.registerTool(
         .filter(Boolean)
         .join(" ");
 
-    // Exact host match only. With configured headers, redirects are not followed, so the headers reach no other host.
-    const configured = hostHeaders.get(new URL(url).host);
     const headers = { ...configured, ...(body ? { "content-type": "application/json" } : {}) };
 
     // Reserve both caps so parallel calls cannot overspend either budget; the unspent part is returned below.
@@ -490,6 +512,7 @@ server.registerTool(
               hostHeaders: hostHeadersError
                 ? `invalid, so pay_and_fetch pays nothing: ${hostHeadersError}`
                 : Object.fromEntries([...hostHeaders].map(([host, headers]) => [host, Object.keys(headers)])),
+              popupKeys: savedSites(),
               activityLog: activityLogPath(),
             },
             null,

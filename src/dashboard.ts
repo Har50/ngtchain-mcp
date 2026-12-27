@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { formatUnits, parseUnits } from "viem";
 import { type ActivityEntry, activityLogPath, isPaused, readActivity, setPaused } from "./activity.js";
 import { ngtBalance, openBrowser } from "./fund.js";
+import { listKeys, removeKey, saveKey } from "./keys.js";
 import { callsToShow, performanceOf } from "./live.js";
 import { popupPage } from "./popup-page.js";
 
@@ -319,6 +320,24 @@ export interface DashboardOptions {
   onLivePoll?: (ids: string[]) => void;
 }
 
+const MAX_BODY_CHARS = 16_000;
+
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let text = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    if (text.length <= MAX_BODY_CHARS) text += chunk;
+  }
+  if (text.length > MAX_BODY_CHARS) throw new Error("That is too long for a key");
+  try {
+    const body: unknown = JSON.parse(text);
+    if (typeof body === "object" && body !== null) return body as Record<string, unknown>;
+  } catch {
+    // Reported below; the parser's own message could quote the text.
+  }
+  throw new Error("The key was not saved");
+}
+
 /** Serves the dashboard on 127.0.0.1 at a free port. */
 export async function startDashboard(options: DashboardOptions = {}): Promise<{ url: string; close: () => void }> {
   const balanceOf = options.balanceOf ?? ngtBalance;
@@ -382,7 +401,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
       return void res.end(req.url === "/popup" ? popupPage(nonce, token) : page);
     }
 
-    if (!["/api/state", "/api/live", "/api/performance", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();
+    if (!["/api/state", "/api/live", "/api/performance", "/api/keys", "/api/keys/remove", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();
     if (req.headers["x-ngt-token"] !== token) return json(res, 403, { error: "missing or wrong token" });
 
     if (req.method === "GET" && req.url === "/api/state") return json(res, 200, await state());
@@ -392,6 +411,19 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
       return json(res, 200, { paused: isPaused(), calls });
     }
     if (req.method === "GET" && req.url === "/api/performance") return json(res, 200, performanceOf(readActivity(TOTALS_ENTRIES)));
+    if (req.method === "GET" && req.url === "/api/keys") return json(res, 200, { keys: listKeys() });
+    if (req.method === "POST" && (req.url === "/api/keys" || req.url === "/api/keys/remove")) {
+      if (req.headers.origin !== `http://127.0.0.1:${port}`) return json(res, 403, { error: "wrong origin" });
+      try {
+        const { site, kind, value } = await readBody(req);
+        if (req.url === "/api/keys") await saveKey(String(site ?? ""), String(kind ?? ""), String(value ?? ""));
+        else removeKey(String(site ?? ""));
+        return json(res, 200, { keys: listKeys() });
+      } catch (err) {
+        // Messages from keys.ts never hold the key.
+        return json(res, 400, { error: err instanceof Error ? err.message : "The key was not saved" });
+      }
+    }
     if (req.method === "POST" && (req.url === "/api/pause" || req.url === "/api/resume")) {
       if (req.headers.origin !== `http://127.0.0.1:${port}`) return json(res, 403, { error: "wrong origin" });
       setPaused(req.url === "/api/pause");
