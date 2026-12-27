@@ -50,7 +50,7 @@ Some sellers built on `@ngtchain/paywall` 0.2.0 also take USDC on Base. USDC is 
 - The NGT and USDC limits are separate. A USDC payment never uses the NGT budget, and nothing is converted between the two.
 - When a seller takes both, the server pays NGT unless `NGT_PREFERRED_CURRENCY` is `USDC`. If the preferred token's price is above its cap or budget, it pays the other one if that fits.
 - The token's contract and signing domain come from a fixed table in `@ngtchain/client` 1.5.0, never from the seller.
-- `fund_agent_wallet` only sends NGT. Send USDC on Base to the agent wallet from your own wallet.
+- `fund_agent_wallet` only sends NGT. To add USDC, press **Add USDC** in the pop-up (Windows), or send USDC on Base to the agent wallet from any wallet.
 - `init` asks whether to turn USDC on. Running `init` again and answering no turns it off.
 - In the Claude Desktop extension, use the optional USDC settings.
 
@@ -72,6 +72,8 @@ The dashboard listens only on `127.0.0.1` at a random port, loads nothing from o
 The pop-up needs Windows with Microsoft Edge or Google Chrome. Leave `popup` running: a small window appears on top when any app on this computer makes a paid call, shows the app and the steps of the call, and closes about 12 seconds after it ends. Its graph covers the last day, week or month (calls, share that worked, NGT and USDC spent); drag it to look back. It has the same pause button and local-only rules as the dashboard. For it, each running call also has a small file in `~/.ngtchain/live` with the app, the host, the step and the outcome. Files older than 6 minutes are deleted at the next call.
 
 The window also opens when `popup` starts, and that one stays until you close it. A window that a call opened stays too if you click in it. Its **Keys** button adds an API key for one site (for example `api.agentexec.dev`), so it does not have to go in `NGT_HOST_HEADERS`. After you save it, the key is never shown again; you can only replace or remove it. It works at once, without restarting your apps, and is sent only to that exact site. Keys are stored in `~/.ngtchain/keys.json`, encrypted by Windows for your account; other programs you run under that account could still decrypt them. No MCP tool can add, read or remove keys. Never put your wallet key there.
+
+Its **Add USDC** button opens a local page in your normal browser. You choose MetaMask or another installed browser wallet there and approve the transfer in it, at most 100 USDC at a time. Your wallet needs a little ETH on Base for the network fee. NGT Chain never sees that wallet's key, and no MCP tool can open this page. To know which wallet to fill, the server keeps the agent wallet's public address in `~/.ngtchain/agent-wallet`.
 
 ## Install in Claude Code
 

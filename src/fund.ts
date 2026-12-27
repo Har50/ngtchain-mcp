@@ -7,26 +7,41 @@ import { createPublicClient, encodeFunctionData, erc20Abi, formatUnits, http } f
 import { base } from "viem/chains";
 
 const BASE_CHAIN_ID = "0x2105";
+/** Offered to a wallet that does not know Base yet. */
+const BASE_NETWORK = {
+  chainId: BASE_CHAIN_ID,
+  chainName: "Base",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: ["https://mainnet.base.org"],
+  blockExplorerUrls: ["https://basescan.org"],
+};
 
-/** Calldata for NGT transfer(to, amount). Built here so the page cannot change the recipient or amount. */
+export type FundAsset = "NGT" | "USDC";
+const TOKENS: Record<FundAsset, { address: `0x${string}`; decimals: number }> = {
+  NGT: { address: NGT_CONTRACT_ADDRESS, decimals: 18 },
+  USDC: { address: ASSETS["eip155:8453"].USDC.address, decimals: 6 },
+};
+
+/** Calldata for a token transfer(to, amount). Built here so the page cannot change the recipient or amount. */
 export function transferData(to: `0x${string}`, amount: bigint): `0x${string}` {
   return encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] });
 }
 
 /** A page with no external resources; its only job is to hand one prepared transfer to the browser wallet. */
-export function fundingPage(to: `0x${string}`, amount: bigint, nonce: string): string {
-  const tx = { to: NGT_CONTRACT_ADDRESS, data: transferData(to, amount), value: "0x0" };
-  const shown = formatUnits(amount, 18);
+export function fundingPage(to: `0x${string}`, amount: bigint, nonce: string, asset: FundAsset = "NGT"): string {
+  const token = TOKENS[asset];
+  const tx = { to: token.address, data: transferData(to, amount), value: "0x0" };
+  const shown = `${formatUnits(amount, token.decimals)} ${asset}`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fund your NGT agent wallet</title>
+<title>Fund your agent wallet</title>
 <style nonce="${nonce}">
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; display: grid; place-items: center; min-height: 100vh; margin: 0; }
   main { background: #1e293b; padding: 2rem; border-radius: 8px; max-width: 28rem; }
   code { display: block; background: #020617; padding: .5rem; margin: .75rem 0; word-break: break-all; }
-  button { width: 100%; padding: .9rem; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+  button { width: 100%; margin-bottom: .5rem; padding: .9rem; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
   button:disabled { background: #475569; cursor: default; }
   #status { margin-top: 1rem; color: #94a3b8; }
   a { color: #93c5fd; }
@@ -35,25 +50,54 @@ export function fundingPage(to: `0x${string}`, amount: bigint, nonce: string): s
 <body>
 <main>
   <h2>Fund your agent wallet</h2>
-  <p>Send <strong>${shown} NGT</strong> on Base to your agent wallet:</p>
+  <p>Send <strong>${shown}</strong> on Base to your agent wallet:</p>
   <code>${to}</code>
-  <button id="send">Send ${shown} NGT with my browser wallet</button>
+  <div id="wallets"><button id="send">Send ${shown} with my browser wallet</button></div>
   <p id="status">Or send it from any wallet. Nothing moves until you confirm in your wallet.</p>
 </main>
 <script nonce="${nonce}">
   const TX = ${JSON.stringify(tx)};
-  const BASE = ${JSON.stringify(BASE_CHAIN_ID)};
-  const button = document.getElementById("send");
+  const SHOWN = ${JSON.stringify(shown)};
+  const NETWORK = ${JSON.stringify(BASE_NETWORK)};
+  const BASE = NETWORK.chainId;
+  const wallets = document.getElementById("wallets");
   const status = document.getElementById("status");
-  button.onclick = async () => {
-    const eth = window.ethereum;
-    if (!eth) { status.textContent = "No browser wallet found. Send the NGT to the address above from any wallet."; return; }
-    button.disabled = true;
+  const enable = (on) => { for (const b of wallets.children) b.disabled = !on; };
+  document.getElementById("send").onclick = () => send(window.ethereum);
+
+  // Installed wallets announce themselves (EIP-6963), so the user picks one instead of whichever answers first.
+  const found = new Map();
+  let busy = false;
+  addEventListener("eip6963:announceProvider", ({ detail }) => {
+    if (busy || !detail || !detail.info || !detail.provider || found.has(detail.info.uuid)) return;
+    found.set(detail.info.uuid, detail.provider);
+    const choice = document.createElement("button");
+    choice.textContent = "Send " + SHOWN + " with " + String(detail.info.name).slice(0, 40);
+    choice.onclick = () => send(detail.provider);
+    if (found.size === 1) wallets.replaceChildren(choice);
+    else wallets.append(choice);
+  });
+  dispatchEvent(new Event("eip6963:requestProvider"));
+
+  async function toBase(eth) {
+    try {
+      await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE }] });
+    } catch (err) {
+      // 4902: this wallet has not been told about Base yet.
+      if (!err || err.code !== 4902) throw err;
+      await eth.request({ method: "wallet_addEthereumChain", params: [NETWORK] });
+    }
+  }
+
+  async function send(eth) {
+    if (!eth) { status.textContent = "No browser wallet found. Send it to the address above from any wallet."; return; }
+    busy = true;
+    enable(false);
     try {
       const [from] = await eth.request({ method: "eth_requestAccounts" });
       if ((await eth.request({ method: "eth_chainId" })) !== BASE) {
         status.textContent = "Switching your wallet to Base...";
-        await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE }] });
+        await toBase(eth);
         if ((await eth.request({ method: "eth_chainId" })) !== BASE) throw new Error("your wallet is not on Base");
       }
       status.textContent = "Confirm the transfer in your wallet.";
@@ -66,9 +110,10 @@ export function fundingPage(to: `0x${string}`, amount: bigint, nonce: string): s
       status.replaceChildren("Sent. You can close this page. ", link);
     } catch (err) {
       status.textContent = "Not sent: " + (err && err.message ? err.message : String(err));
-      button.disabled = false;
+      busy = false;
+      enable(true);
     }
-  };
+  }
 </script>
 </body>
 </html>
@@ -76,9 +121,13 @@ export function fundingPage(to: `0x${string}`, amount: bigint, nonce: string): s
 }
 
 /** Serves the funding page on 127.0.0.1 at a free port. */
-export async function startFundingServer(to: `0x${string}`, amount: bigint): Promise<{ url: string; close: () => void }> {
+export async function startFundingServer(
+  to: `0x${string}`,
+  amount: bigint,
+  asset: FundAsset = "NGT",
+): Promise<{ url: string; close: () => void }> {
   const nonce = randomBytes(16).toString("base64");
-  const page = fundingPage(to, amount, nonce);
+  const page = fundingPage(to, amount, nonce, asset);
   const server = createServer((req, res) => {
     if (req.method !== "GET" || req.url !== "/") {
       res.writeHead(404).end();

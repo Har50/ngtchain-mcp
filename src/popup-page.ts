@@ -47,13 +47,14 @@ export function popupPage(nonce: string, token: string): string {
   #steps .warn::before { content: "!"; font-weight: 700; color: var(--amber); }
   #actions button { min-height: 32px; }
   [hidden] { display: none !important; }
-  #keys { display: flex; flex-direction: column; gap: 6px; }
-  #keys label { font-size: 12px; color: var(--muted); }
-  #keys input, #keys select { display: block; width: 100%; height: 30px; margin-top: 2px; padding: 0 8px; font: inherit; color: var(--text); background: #131a26; border: 1px solid var(--line); border-radius: 6px; }
+  #keys, #fund { display: flex; flex-direction: column; gap: 6px; }
+  #keys label, #fund label { font-size: 12px; color: var(--muted); }
+  #keys input, #keys select, #fund input { display: block; width: 100%; height: 30px; margin-top: 2px; padding: 0 8px; font: inherit; color: var(--text); background: #131a26; border: 1px solid var(--line); border-radius: 6px; }
   #secret { -webkit-text-security: disc; }
-  #keys button { flex: none; min-height: 30px; }
-  #message { min-height: 34px; font-size: 12px; color: var(--mint); }
-  #message.error { color: var(--red); }
+  #keys button, #fund button { flex: none; min-height: 30px; }
+  .say { min-height: 34px; font-size: 12px; color: var(--mint); }
+  .say.error { color: var(--red); }
+  #wallet { user-select: text; word-break: break-all; }
   #saved { list-style: none; margin: 0; padding: 0; max-height: 96px; overflow-y: auto; }
   #saved li { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }
   #saved span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -77,7 +78,7 @@ export function popupPage(nonce: string, token: string): string {
 <div id="who"><span id="app" class="name"></span> <span id="doing" class="muted"></span></div>
 <div id="host" class="muted"></div>
 <ul id="steps" aria-live="polite"></ul>
-<div class="row" id="actions"><button id="pause" type="button">Pause spending</button><button id="openKeys" type="button">Keys</button></div>
+<div class="row" id="actions"><button id="pause" type="button">Pause spending</button><button id="openFund" type="button">Add USDC</button><button id="openKeys" type="button">Keys</button></div>
 </div>
 <div id="keys" hidden>
   <div class="row between gap"><span class="name">Service keys</span><button id="closeKeys" type="button">&nbsp; Back &nbsp;</button></div>
@@ -85,9 +86,19 @@ export function popupPage(nonce: string, token: string): string {
   <label>Type<select id="kind"><option value="key">API key</option><option value="bearer">Bearer token</option></select></label>
   <label>Key<input id="secret" type="text" autocomplete="off" spellcheck="false"></label>
   <button id="saveKey" type="button">Save and hide</button>
-  <div id="message" aria-live="polite"></div>
+  <div id="message" class="say" aria-live="polite"></div>
   <ul id="saved"></ul>
   <div class="muted">Never paste your wallet key here.</div>
+</div>
+<div id="fund" hidden>
+  <div class="row between gap"><span class="name">Add USDC</span><button id="closeFund" type="button">&nbsp; Back &nbsp;</button></div>
+  <div class="muted">To your agent wallet on Base:</div>
+  <div id="wallet" class="muted">...</div>
+  <div>It holds <span id="held" class="name">...</span></div>
+  <label>Amount in USDC<input id="amount" type="text" inputmode="decimal" placeholder="5" autocomplete="off"></label>
+  <button id="sendFund" type="button">Continue in my wallet</button>
+  <div id="fundMessage" class="say" aria-live="polite"></div>
+  <div class="muted">Your browser opens, and you choose MetaMask or another wallet. Nothing moves until you approve it there. Your wallet pays a small network fee in ETH.</div>
 </div>
 <script nonce="${nonce}">
   const TOKEN = ${JSON.stringify(token)};
@@ -241,9 +252,9 @@ export function popupPage(nonce: string, token: string): string {
     await fetch(paused ? "/api/resume" : "/api/pause", { method: "POST", headers });
   });
 
-  function say(text, isError) {
-    el("message").className = isError ? "error" : "";
-    el("message").textContent = text;
+  function say(text, isError, where = "message") {
+    el(where).className = isError ? "say error" : "say";
+    el(where).textContent = text;
   }
   // The server only ever sends sites back, never a key.
   function drawKeys(keys) {
@@ -296,6 +307,43 @@ export function popupPage(nonce: string, token: string): string {
     // Cleared before anything else, so the key is not left on the screen.
     el("secret").value = "";
     if (await sendKey("/api/keys", { site: el("site").value, kind: el("kind").value, value }, "Saved. It stays hidden from now on.")) el("site").value = "";
+  });
+
+  // Read again while the screen is open, so money that arrives shows up.
+  async function loadFund() {
+    if (el("fund").hidden) return;
+    try {
+      const res = await fetch("/api/fund", { headers });
+      const reply = await res.json();
+      el("sendFund").disabled = !res.ok;
+      if (res.ok) {
+        el("wallet").textContent = reply.wallet;
+        if (reply.usdc !== null) el("held").textContent = reply.usdc + " USDC";
+      } else say(reply.error + ".", true, "fundMessage");
+    } catch {}
+  }
+  setInterval(loadFund, 15000);
+  el("openFund").addEventListener("click", () => {
+    el("main").hidden = true;
+    el("fund").hidden = false;
+    say("", false, "fundMessage");
+    el("amount").focus();
+    loadFund();
+  });
+  el("closeFund").addEventListener("click", () => {
+    el("fund").hidden = true;
+    el("main").hidden = false;
+    drawGraph();
+    el("openFund").focus();
+  });
+  el("sendFund").addEventListener("click", async () => {
+    try {
+      const res = await fetch("/api/fund", { method: "POST", headers, body: JSON.stringify({ amount: el("amount").value }) });
+      const reply = await res.json();
+      say(res.ok ? "Opened in your browser. Approve it in your wallet." : reply.error + ".", !res.ok, "fundMessage");
+    } catch {
+      say("The page could not be opened.", true, "fundMessage");
+    }
   });
 
   addEventListener("resize", drawGraph);

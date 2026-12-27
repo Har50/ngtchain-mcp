@@ -38,6 +38,30 @@ function ensureHome(): void {
   mkdirSync(ngtHome(), { recursive: true, mode: 0o700 });
 }
 
+const agentWalletPath = () => join(ngtHome(), "agent-wallet");
+const isAddress = (value: string | undefined): value is `0x${string}` => /^0x[0-9a-fA-F]{40}$/.test(value ?? "");
+
+/** Keeps the agent wallet's public address, so the pop-up, which never has the key, knows which wallet to fill. */
+export function rememberAgentWallet(address: string): void {
+  try {
+    ensureHome();
+    writeFileSync(agentWalletPath(), address, { mode: 0o600 });
+  } catch {
+    // Only the pop-up needs it; payments do not.
+  }
+}
+
+/** The wallet the most recently started server pays from, or the one in the latest logged call. */
+export function agentWallet(): `0x${string}` | undefined {
+  try {
+    const saved = readFileSync(agentWalletPath(), "utf8").trim();
+    if (isAddress(saved)) return saved;
+  } catch {
+    // Not saved yet.
+  }
+  return readActivity().map((entry) => entry.wallet).find(isAddress);
+}
+
 /** Host and path only: the query string and fragment may carry secrets. */
 export function urlParts(raw: string): { host?: string; path?: string } {
   try {

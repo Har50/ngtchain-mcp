@@ -4,7 +4,7 @@ import { ASSETS, DEFAULT_STREAM_URL, NGT_STREAM_AMOUNT, NGT_TREASURY_ADDRESS, ty
 import { formatUnits, parseUnits } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
-import { type ActivityEntry, activityLogPath, isPaused, recordActivity, transactionOf, urlParts } from "./activity.js";
+import { type ActivityEntry, activityLogPath, isPaused, recordActivity, rememberAgentWallet, transactionOf, urlParts } from "./activity.js";
 import { type HostHeaders, type UsdcSettings, normalizePrivateKey, parseHostHeaders, parseUsdcSettings, toNgt } from "./config.js";
 import { ngtBalance, openBrowser, startFundingServer, usdcBalance } from "./fund.js";
 import { headersFor, listKeys } from "./keys.js";
@@ -81,7 +81,7 @@ function nextStep(message: string, limit?: string, redirectsRefused = false): st
     return "Nothing was paid: the spending wallet holds too little NGT for this price. Call ngt_wallet_status, work out what the calls the user wants will cost, propose that amount, and call fund_agent_wallet only if the user agrees.";
   }
   if (/insufficient USDC/.test(message)) {
-    return "Nothing was paid: the spending wallet holds too little USDC for this price. fund_agent_wallet only sends NGT, so tell the user; they can send USDC on Base to the agent wallet themselves. Do not retry.";
+    return "Nothing was paid: the spending wallet holds too little USDC for this price. fund_agent_wallet only sends NGT, so tell the user; they can press Add USDC in the pop-up (npx @ngtchain/mcp popup, Windows) or send USDC on Base to the agent wallet themselves. Do not retry.";
   }
   if (/above the .* (NGT|USDC) cap/.test(message)) {
       return `Nothing was paid — this stayed within your safety rules. ${limit ?? ""} Tell the user the price and the limit. Do not retry.`;
@@ -564,6 +564,9 @@ server.registerTool(
     };
   },
 );
+
+const payer = agentKey();
+if (!("error" in payer)) rememberAgentWallet(payer.address);
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
