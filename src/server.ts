@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type ActivityEntry, activityLogPath, isPaused, recordActivity, transactionOf, urlParts } from "./activity.js";
 import { type HostHeaders, type UsdcSettings, normalizePrivateKey, parseHostHeaders, parseUsdcSettings, toNgt } from "./config.js";
 import { ngtBalance, openBrowser, startFundingServer, usdcBalance } from "./fund.js";
+import { liveDone, livePaying, runLive } from "./live.js";
 import { type Spent, addSpend, removeSpend, reserve, spentLastDay } from "./spend.js";
 
 // USDC is off unless the user sets NGT_USDC_MAX_PRICE and NGT_USDC_SESSION_BUDGET. It has its own cap and budget,
@@ -132,12 +133,19 @@ function agentKey(): { key: string; address: string } | { error: string } {
   return key ? { key, address: privateKeyToAccount(key).address } : { error: BAD_KEY };
 }
 
+const appName = () => server.server.getClientVersion()?.name ?? "unknown";
+
 type Logged = Omit<ActivityEntry, "time" | "app" | "tool" | "host" | "path">;
 
 /** Records one outcome in the local activity log; `url` is reduced to host and path. */
 function log(tool: string, url: string | undefined, entry: Logged): void {
-  recordActivity({ app: server.server.getClientVersion()?.name ?? "unknown", tool, ...(url ? urlParts(url) : {}), ...entry });
+  recordActivity({ app: appName(), tool, ...(url ? urlParts(url) : {}), ...entry });
+  liveDone(entry.outcome, entry.reason);
 }
+
+/** Lets the pop-up follow this call while it runs. */
+const showLive = <R>(tool: string, url: string, run: () => Promise<R>) =>
+  runLive({ app: appName(), tool, host: allowedUrl(url) ? urlParts(url).host : undefined }, run);
 
 /** Logs a call that paid nothing and returns the error for the model. */
 function refuse(tool: string, url: string | undefined, text: string, reason: string, outcome: "refused" | "paused" = "refused") {
@@ -172,7 +180,7 @@ server.registerTool(
       openWorldHint: true,
     },
   },
-  async () => {
+  () => showLive("fetch_ngt_stream", DEFAULT_STREAM_URL, async () => {
     const tool = "fetch_ngt_stream";
     if (isPaused()) return refuse(tool, DEFAULT_STREAM_URL, PAUSED, "spending paused by the user", "paused");
     const wallet = agentKey();
@@ -197,7 +205,7 @@ server.registerTool(
       log(tool, DEFAULT_STREAM_URL, { outcome: failedOutcome(message), wallet: address, reason: message });
       return failure(`Stream execution failed: ${message}. ${nextStep(message)}`);
     }
-  },
+  }),
 );
 
 server.registerTool(
@@ -226,7 +234,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
-  async ({ url, max_price_ngt, max_price_usdc, method, body }) => {
+  ({ url, max_price_ngt, max_price_usdc, method, body }) => showLive("pay_and_fetch", url, async () => {
     const tool = "pay_and_fetch";
     if (isPaused()) return refuse(tool, url, PAUSED, "spending paused by the user", "paused");
     const wallet = agentKey();
@@ -355,6 +363,7 @@ server.registerTool(
           spent = value;
           signed = { asset: "NGT", amount: formatUnits(value, 18) };
         }
+        livePaying();
         return account.signTypedData(typedData);
       },
     };
@@ -426,7 +435,7 @@ server.registerTool(
     } finally {
       settle();
     }
-  },
+  }),
 );
 
 server.registerTool(
