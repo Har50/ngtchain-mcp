@@ -32,3 +32,17 @@ test("manifests, registry entry, plugin and packer carry package.json's version"
   for (const pkg of server.packages ?? []) assert.equal(pkg.version, version, "server.json packages[].version");
   assert.match(read("pack-mcp.js"), new RegExp(`VERSION = "${version.replaceAll(".", "\\.")}"`), "pack-mcp.js VERSION");
 });
+
+test("package.json and its lock file ask for the same packages, here and in client", () => {
+  const json = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+  for (const folder of ["", "client/"]) {
+    const { dependencies, devDependencies } = json(`${folder}package.json`);
+    const lock = json(`${folder}package-lock.json`).packages;
+    assert.deepEqual(lock[""].dependencies, dependencies, `${folder}dependencies`);
+    assert.deepEqual(lock[""].devDependencies, devDependencies, `${folder}devDependencies`);
+    for (const [path, { version, resolved }] of Object.entries(lock)) {
+      if (!resolved?.startsWith("https://registry.npmjs.org/")) continue;
+      assert.ok(resolved.endsWith(`-${version}.tgz`), `${folder}${path}: ${version} is not ${resolved}`);
+    }
+  }
+});
