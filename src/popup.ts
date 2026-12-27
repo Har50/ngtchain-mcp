@@ -59,6 +59,19 @@ public static class NgtPopup {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // Windows lets only the thread that has the keyboard pass it on, so join it for a moment.
+  public static void GiveBack(IntPtr popup, IntPtr before) {
+    if (before == IntPtr.Zero || before == popup || GetForegroundWindow() != popup) return;
+    uint owner = GetWindowThreadProcessId(popup, IntPtr.Zero), me = GetCurrentThreadId();
+    AttachThreadInput(me, owner, true);
+    SetForegroundWindow(before);
+    AttachThreadInput(me, owner, false);
+  }
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static IntPtr Find(string title) {
     IntPtr found = IntPtr.Zero;
@@ -72,6 +85,8 @@ public static class NgtPopup {
 }
 '@
 [void][NgtPopup]::SetProcessDPIAware()
+$before = [NgtPopup]::GetForegroundWindow()
+[Console]::Out.WriteLine('ready')
 for ($i = 0; $i -lt 100; $i++) {
   $h = [NgtPopup]::Find('${POPUP_TITLE}')
   if ($h -ne [IntPtr]::Zero) {
@@ -92,6 +107,7 @@ for ($i = 0; $i -lt 100; $i++) {
     } catch {}
     # The browser can undo "on top" and the logo while it is still loading, so set them again without moving the window.
     for ($j = 0; $j -lt 10; $j++) {
+      if ($giveBack -and $j -lt 3) { [NgtPopup]::GiveBack($h, $before) }
       [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0013)
       if ($icon -ne [IntPtr]::Zero) { [void][NgtPopup]::SendMessage($h, 0x80, [IntPtr]1, $icon) }
       Start-Sleep -Milliseconds 500
@@ -105,23 +121,36 @@ for ($i = 0; $i -lt 100; $i++) {
 exit 1
 `;
 
-function openWindow(browser: string, url: string): void {
-  const run = (command: string, args: string[]) => {
-    const child = spawn(command, args, { stdio: "ignore", windowsHide: command !== browser });
-    child.on("error", (err) => console.error(`The pop-up window could not be opened: ${err.message}`));
+function openWindow(browser: string, url: string, byUser: boolean): void {
+  const failed = (err: Error) => console.error(`The pop-up window could not be opened: ${err.message}`);
+  let started = false;
+  const openBrowserWindow = () => {
+    if (started) return;
+    started = true;
+    // A profile of its own, so the window never joins or changes the user's browser.
+    const args = [
+      `--app=${url}`,
+      `--user-data-dir=${join(ngtHome(), "popup-window")}`,
+      `--window-size=${WIDTH},${HEIGHT}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-mode",
+      "--disable-extensions",
+      "--disable-sync",
+    ];
+    spawn(browser, args, { stdio: "ignore" }).on("error", failed);
   };
-  // A profile of its own, so the window never joins or changes the user's browser.
-  run(browser, [
-    `--app=${url}`,
-    `--user-data-dir=${join(ngtHome(), "popup-window")}`,
-    `--window-size=${WIDTH},${HEIGHT}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-mode",
-    "--disable-extensions",
-    "--disable-sync",
-  ]);
-  run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(PLACE_WINDOW, "utf16le").toString("base64")]);
+  // The helper first notes which window has the keyboard, so it can give it back. Without the helper, open anyway.
+  const script = `$giveBack = $${byUser ? "false" : "true"}\n${PLACE_WINDOW}`;
+  const helper = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { stdio: ["ignore", "pipe", "ignore"], windowsHide: true },
+  );
+  helper.stdout.once("data", openBrowserWindow);
+  helper.once("exit", openBrowserWindow);
+  helper.on("error", openBrowserWindow);
+  setTimeout(openBrowserWindow, 4000).unref();
 }
 
 /** `npx @ngtchain/mcp popup`: waits for paid calls in any app and shows them, until Ctrl+C. */
@@ -140,10 +169,11 @@ export async function runPopup(): Promise<number> {
       for (const id of ids) seen.add(id);
     },
   });
-  const watcher = watchForCalls({ open: () => openWindow(browser, `${dashboard.url}popup`), seen, lastPoll: () => lastPoll });
-  // Shown once at the start, so keys can be added before the first call.
-  openWindow(browser, `${dashboard.url}popup`);
-  console.log("NGT Chain pop-up is waiting. It appears when an AI app makes a paid call, and hides again afterwards.");
+  const watcher = watchForCalls({ open: () => openWindow(browser, `${dashboard.url}popup`, false), seen, lastPoll: () => lastPoll });
+  // Shown at the start, so keys can be added before the first call. This one stays until the user closes it.
+  openWindow(browser, `${dashboard.url}popup#stay`, true);
+  console.log("NGT Chain pop-up is waiting. Its window stays open until you close it.");
+  console.log("If you close it, it comes back when an AI app makes a paid call, and hides again afterwards.");
   console.log("Leave this running. Press Ctrl+C to stop it.");
   await new Promise<void>((resolve) => process.once("SIGINT", resolve));
   watcher.stop();
