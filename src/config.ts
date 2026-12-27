@@ -105,7 +105,7 @@ export function serverEntry(
   return {
     ...(app === "claude-code" ? { type: "stdio" as const } : {}),
     command: viaCmd ? "cmd" : "npx",
-    args: viaCmd ? ["/c", "npx", "-y", "@ngtchain/mcp@1.7.6"] : ["-y", "@ngtchain/mcp@1.7.6"],
+    args: viaCmd ? ["/c", "npx", "-y", "@ngtchain/mcp@1.8.0"] : ["-y", "@ngtchain/mcp@1.8.0"],
     env: {
       NGT_AGENT_PRIVATE_KEY: limits.privateKey,
       NGT_MAX_PRICE: limits.maxPrice,
