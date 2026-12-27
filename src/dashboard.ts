@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { formatUnits, parseUnits } from "viem";
@@ -394,11 +395,17 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<{ 
     if (req.method === "GET" && (req.url === "/" || req.url === "/popup")) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
       });
       return void res.end(req.url === "/popup" ? popupPage(nonce, token) : page);
+    }
+
+    // The NGT logo from this package: the pop-up's picture on the taskbar.
+    if (req.method === "GET" && req.url === "/icon.png") {
+      res.writeHead(200, { "content-type": "image/png", "x-content-type-options": "nosniff" });
+      return void res.end(readFileSync(new URL("../icon.png", import.meta.url)));
     }
 
     if (!["/api/state", "/api/live", "/api/performance", "/api/keys", "/api/keys/remove", "/api/pause", "/api/resume"].includes(req.url ?? "")) return void res.writeHead(404).end();

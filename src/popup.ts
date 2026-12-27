@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ngtHome } from "./activity.js";
 import { startDashboard } from "./dashboard.js";
 import { callsToShow } from "./live.js";
 import { POPUP_TITLE } from "./popup-page.js";
 
-const WIDTH = 256;
+const WIDTH = 333;
 const HEIGHT = 530;
 /** A page that has not asked for this long is closed. */
 const CLOSED_AFTER_MS = 2500;
@@ -43,8 +44,10 @@ function findBrowser(): string | undefined {
 }
 
 /** Puts our window, found by its title, in the bottom right corner above other windows, without taking the keyboard. */
+const ICON_PATH = fileURLToPath(new URL("../icon.png", import.meta.url)).replaceAll("'", "''");
+
 const PLACE_WINDOW = `
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class NgtPopup {
@@ -55,6 +58,8 @@ public static class NgtPopup {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static IntPtr Find(string title) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, p) => {
@@ -74,8 +79,25 @@ for ($i = 0; $i -lt 100; $i++) {
     $w = [int](${WIDTH} * $scale); $t = [int](${HEIGHT} * $scale)
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), $area.Right - $w - 16, $area.Bottom - $t - 16, $w, $t, 0x0010)
-    # The browser can undo "on top" while it is still loading, so set it again without moving the window.
-    for ($j = 0; $j -lt 10; $j++) { Start-Sleep -Milliseconds 500; [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0013) }
+    # The browser enlarges a small copy of the logo for the taskbar; draw it at the size Windows shows (WM_SETICON, big).
+    $icon = [IntPtr]::Zero
+    try {
+      $size = [int](32 * $scale)
+      $bitmap = New-Object System.Drawing.Bitmap $size, $size
+      $canvas = [System.Drawing.Graphics]::FromImage($bitmap)
+      $canvas.InterpolationMode = 'HighQualityBicubic'
+      $canvas.PixelOffsetMode = 'HighQuality'
+      $canvas.DrawImage([System.Drawing.Image]::FromFile('${ICON_PATH}'), 0, 0, $size, $size)
+      $icon = $bitmap.GetHicon()
+    } catch {}
+    # The browser can undo "on top" and the logo while it is still loading, so set them again without moving the window.
+    for ($j = 0; $j -lt 10; $j++) {
+      [void][NgtPopup]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0013)
+      if ($icon -ne [IntPtr]::Zero) { [void][NgtPopup]::SendMessage($h, 0x80, [IntPtr]1, $icon) }
+      Start-Sleep -Milliseconds 500
+    }
+    # Windows drops the logo when this process ends, so stay until the window closes.
+    while ($icon -ne [IntPtr]::Zero -and [NgtPopup]::IsWindow($h)) { Start-Sleep -Seconds 1 }
     exit 0
   }
   Start-Sleep -Milliseconds 100

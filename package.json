@@ -10,7 +10,8 @@
     "ngt-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "icon.png"
   ],
   "scripts": {
     "build": "npm run build --prefix client && tsc",
