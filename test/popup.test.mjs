@@ -176,6 +176,10 @@ test("the pop-up page and data have the dashboard's local-only checks", async ()
     assert.match(page.headers.get("content-security-policy"), /default-src 'none'.*frame-ancestors 'none'/);
     assert.doesNotMatch(body, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     assert.doesNotMatch(body, /\son[a-z]+\s*=|\.on[a-z]+\s*=|\sstyle\s*=/i);
+    const icon = await fetch(`${dashboard.url}icon.png`);
+    assert.equal(icon.headers.get("content-type"), "image/png");
+    assert.equal(Buffer.from(await icon.arrayBuffer()).toString("latin1", 1, 4), "PNG");
+    assert.match(body, /<link rel="icon"[^>]*href="\/icon\.png">/);
     const token = /const TOKEN = "([0-9a-f]+)"/.exec(body)[1];
     assert.equal((await fetch(`${dashboard.url}api/live`)).status, 403);
     assert.equal((await fetch(`${dashboard.url}api/performance`)).status, 403);

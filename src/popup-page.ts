@@ -8,6 +8,7 @@ export function popupPage(nonce: string, token: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${POPUP_TITLE}</title>
+<link rel="icon" type="image/png" sizes="512x512" href="/icon.png">
 <style nonce="${nonce}">
   :root { --bg: #0b0f17; --line: #2a3140; --text: #eef1f6; --muted: #9aa4b5; --off: #7f8a9c; --violet: #a566f0; --mint: #00ffa3; --amber: #ffb45c; --red: #ff8a8a; }
   * { box-sizing: border-box; }
@@ -62,7 +63,7 @@ export function popupPage(nonce: string, token: string): string {
 <body>
 <h1 class="hidden">NGT Chain live</h1>
 <div class="row between">
-  <span class="row"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l8 4.5v9L10 19l-8-4.5v-9zM7 13V7l6 6V7" fill="none" stroke="#a566f0" stroke-width="1.6"/></svg><span class="name">NGT Chain</span></span>
+  <span class="row"><img src="/icon.png" width="22" height="22" alt=""><span class="name">NGT Chain</span></span>
   <span id="live" class="row"><i></i><span id="liveText">Ready</span></span>
 </div>
 <div id="main">
@@ -145,13 +146,17 @@ export function popupPage(nonce: string, token: string): string {
     return back === 0 ? "today" : back === 1 ? "yesterday" : back + " days ago";
   }
 
+  // Drawn at the real width, so the dot stays round at any window size.
+  let width = 224;
   function drawGraph() {
     if (!perf) return;
+    width = el("graph").clientWidth || width;
+    el("graph").setAttribute("viewBox", "0 0 " + width + " 84");
     const buckets = perf[range];
     const last = buckets.length - 1;
     index = Math.max(0, Math.min(last, index));
     const top = metric === "worked" ? 100 : Math.max(...buckets.map(number)) || 1;
-    const x = (i) => 6 + (i * 212) / last;
+    const x = (i) => 6 + (i * (width - 12)) / last;
     const y = (v) => 78 - (v / top) * 70;
     // Hours or days without calls have no share that worked, so the line skips them.
     const points = buckets.map((b, i) => [i, number(b)]).filter(([, v]) => v !== null);
@@ -223,7 +228,7 @@ export function popupPage(nonce: string, token: string): string {
   function slideTo(e) {
     const box = el("graph").getBoundingClientRect();
     const last = perf ? perf[range].length - 1 : 0;
-    index = Math.round((((e.clientX - box.left) / box.width) * 224 - 6) / 212 * last);
+    index = Math.round(((e.clientX - box.left - 6) / (box.width - 12)) * last);
     drawGraph();
   }
   el("graph").addEventListener("pointerdown", (e) => { el("graph").setPointerCapture(e.pointerId); slideTo(e); });
@@ -290,6 +295,7 @@ export function popupPage(nonce: string, token: string): string {
     if (await sendKey("/api/keys", { site: el("site").value, kind: el("kind").value, value }, "Saved. It stays hidden from now on.")) el("site").value = "";
   });
 
+  addEventListener("resize", drawGraph);
   loadPerformance();
   poll();
 </script>
